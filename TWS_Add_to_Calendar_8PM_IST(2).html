@@ -1,0 +1,187 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>Elite Mentorship Program (Stream) — Add to Calendar</title>
+  <style>
+    body { font-family: system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif; line-height: 1.6; margin: 0; padding: 2rem; background: #0b0f19; color: #e7eaf3; }
+    .card { max-width: 720px; margin: 0 auto; background: #12182a; border: 1px solid #27314f; border-radius: 18px; padding: 1.5rem 1.5rem 2rem; box-shadow: 0 10px 30px rgba(0,0,0,.35); }
+    h1 { margin-top: 0; font-size: 1.6rem; }
+    p { color: #c6d0f0; }
+    .row { display: flex; flex-wrap: wrap; gap: .75rem; margin-top: 1rem; }
+    .btn { appearance: none; border: 0; background: #2b7cff; color: white; padding: .9rem 1.1rem; border-radius: 12px; font-weight: 600; cursor: pointer; text-decoration: none; display: inline-flex; align-items: center; gap: .5rem; }
+    .btn.secondary { background: #2b3f73; }
+    .meta { font-size: .95rem; color: #9fb3e4; margin-top: .75rem; }
+    code { background: #0e1424; padding: .1rem .35rem; border-radius: 6px; color: #b7caf9; }
+    footer { text-align: center; margin-top: 2rem; color: #8ea3d9; font-size: .9rem; }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <h1>Elite Mentorship Program (Stream) — 8:00–8:30 PM IST</h1>
+    <p>
+      Click a button below to add the schedule to your calendar. It will <strong>start from today (or the next session day)</strong> at <strong>8:00 PM IST</strong> and repeat for <strong>3 months</strong> on <strong>Mon–Thu &amp; Sat</strong>.
+    </p>
+
+    <div class="row">
+      <a id="gcal" class="btn" href="#" target="_blank" rel="noopener">Add to Google Calendar</a>
+      <button id="ics" class="btn secondary">Download .ics (Apple/Outlook)</button>
+    </div>
+
+    <div class="meta" id="preview"></div>
+  </div>
+
+  <footer>Built for TWS — times fixed to Asia/Kolkata (IST).</footer>
+
+<script>
+(function() {
+  // Helpers
+  const tz = 'Asia/Kolkata';
+  const validDays = new Set([1,2,3,4,6]); // Mon, Tue, Wed, Thu, Sat (JS getDay: Sun=0)
+  const titleText = 'Elite Mentorship Program (Stream)';
+  const descriptionText = 'Live session at 8:00–8:30 PM IST on Mon–Thu & Sat. Series ends after 3 months.';
+
+  // Return a Date that represents the given IST wall-clock (converted to the corresponding UTC instant)
+  function asISTtoUTC(y, m, d, hh, mm, ss) {
+    // Build a UTC date from IST components then subtract 5:30 to get the true UTC instant
+    const tmp = new Date(Date.UTC(y, m-1, d, hh, mm, ss));
+    tmp.setUTCMinutes(tmp.getUTCMinutes() - 330);
+    return tmp;
+  }
+
+  // Format for RFC5545 UTC (YYYYMMDDTHHMMSSZ)
+  function toZulu(dt) {
+    const pad = n => String(n).padStart(2, '0');
+    return dt.getUTCFullYear()
+      + pad(dt.getUTCMonth()+1)
+      + pad(dt.getUTCDate()) + 'T'
+      + pad(dt.getUTCHours())
+      + pad(dt.getUTCMinutes())
+      + pad(dt.getUTCSeconds()) + 'Z';
+  }
+
+  // Format IST wall time for ICS local DTSTART (no Z), using Asia/Kolkata components
+  function istLocalStamp(dtUTC) {
+    const t = new Date(dtUTC.getTime());
+    t.setUTCMinutes(t.getUTCMinutes() + 330); // move to IST components
+    const y = t.getUTCFullYear();
+    const m = String(t.getUTCMonth()+1).padStart(2,'0');
+    const d = String(t.getUTCDate()).padStart(2,'0');
+    const hh = String(t.getUTCHours()).padStart(2,'0');
+    const mm = String(t.getUTCMinutes()).padStart(2,'0');
+    const ss = String(t.getUTCSeconds()).padStart(2,'0');
+    return `${y}${m}${d}T${hh}${mm}${ss}`;
+  }
+
+  // Current 'now' in IST components
+  const now = new Date();
+  const fmt = new Intl.DateTimeFormat('en-CA', { timeZone: tz, hour12: false,
+    year:'numeric', month:'2-digit', day:'2-digit', hour:'2-digit', minute:'2-digit', second:'2-digit' });
+  const parts = Object.fromEntries(fmt.formatToParts(now).map(p => [p.type, p.value]));
+  const y = parseInt(parts.year, 10), m = parseInt(parts.month, 10), d = parseInt(parts.day, 10);
+  const hh = parseInt(parts.hour, 10), mi = parseInt(parts.minute, 10), ss = parseInt(parts.second, 10);
+
+  const istNowUTC = asISTtoUTC(y, m, d, hh, mi, ss);
+  const istWeekday = istNowUTC.getUTCDay(); // weekday aligned to IST components
+  const eightPMTodayUTC = asISTtoUTC(y, m, d, 20, 0, 0);
+
+  // Start: today 8:00 PM IST if valid and not past; else next valid day 8:00 PM IST
+  let startUTC;
+  if (validDays.has(istWeekday) && istNowUTC < eightPMTodayUTC) {
+    startUTC = eightPMTodayUTC;
+  } else {
+    let add = 1;
+    while (add <= 7) {
+      const t = new Date(istNowUTC.getTime());
+      t.setUTCDate(t.getUTCDate() + add);
+      const yy = t.getUTCFullYear(), mm2 = t.getUTCMonth() + 1, dd2 = t.getUTCDate();
+      const wd = t.getUTCDay();
+      if (validDays.has(wd)) {
+        startUTC = asISTtoUTC(yy, mm2, dd2, 20, 0, 0);
+        break;
+      }
+      add++;
+    }
+  }
+
+  // End is 30 minutes after start
+  const endUTC = new Date(startUTC.getTime() + 30*60*1000);
+
+  // UNTIL is 3 months after start, 23:59:59 IST
+  function addMonthsISTEndOfDayUTC(baseUTC, months) {
+    const t = new Date(baseUTC.getTime());
+    t.setUTCMinutes(t.getUTCMinutes() + 330); // to IST components
+    let Y = t.getUTCFullYear(), M = t.getUTCMonth() + 1, D = t.getUTCDate();
+    M += months;
+    Y += Math.floor((M-1)/12);
+    M = ((M-1)%12)+1;
+    const mdays = [31, (Y%4===0 && (Y%100!==0 || Y%400===0)) ? 29 : 28, 31,30,31,30,31,31,30,31,30,31];
+    if (D > mdays[M-1]) D = mdays[M-1];
+    return asISTtoUTC(Y, M, D, 23, 59, 59);
+  }
+  const untilUTC = addMonthsISTEndOfDayUTC(startUTC, 3);
+
+  // Preview
+  const human = new Intl.DateTimeFormat('en-IN', { timeZone: tz, dateStyle: 'full', timeStyle: 'short' }).format(startUTC);
+  document.getElementById('preview').textContent = `First session will be created for: ${human} (8:00 PM IST)`;
+
+  // GOOGLE CALENDAR LINK
+  // Use IST local wall time in 'dates' and force calendar timezone with 'ctz=Asia/Kolkata'
+  const dtStartLocalIST = istLocalStamp(startUTC);
+  const dtEndLocalIST   = istLocalStamp(endUTC);
+  const recurRRULE = encodeURIComponent('RRULE:FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,SA;UNTIL=' + toZulu(untilUTC));
+  const gcalUrl = `https://calendar.google.com/calendar/render?action=TEMPLATE`
+                + `&text=${encodeURIComponent(titleText)}`
+                + `&details=${encodeURIComponent(descriptionText)}`
+                + `&location=${encodeURIComponent('Online')}`
+                + `&dates=${dtStartLocalIST}/${dtEndLocalIST}`
+                + `&recur=${recurRRULE}`
+                + `&ctz=${encodeURIComponent(tz)}`;
+  document.getElementById('gcal').href = gcalUrl;
+
+  // ICS DOWNLOAD (Apple/Outlook)
+  document.getElementById('ics').addEventListener('click', function() {
+    const dtstamp = toZulu(new Date());
+    const ics = [
+      'BEGIN:VCALENDAR',
+      'PRODID:-//TWS//Recurring Sessions//EN',
+      'VERSION:2.0',
+      'CALSCALE:GREGORIAN',
+      'METHOD:PUBLISH',
+      'BEGIN:VTIMEZONE',
+      'TZID:Asia/Kolkata',
+      'X-LIC-LOCATION:Asia/Kolkata',
+      'BEGIN:STANDARD',
+      'TZOFFSETFROM:+0530',
+      'TZOFFSETTO:+0530',
+      'TZNAME:IST',
+      'DTSTART:19700101T000000',
+      'END:STANDARD',
+      'END:VTIMEZONE',
+      'BEGIN:VEVENT',
+      `UID:TWS-${Date.now()}@tws`,
+      'SUMMARY:Elite Mentorship Program (Stream)',
+      `DTSTAMP:${dtstamp}`,
+      `DTSTART;TZID=Asia/Kolkata:${dtStartLocalIST}`,
+      `DTEND;TZID=Asia/Kolkata:${dtEndLocalIST}`,
+      `RRULE:FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,SA;UNTIL=${toZulu(untilUTC)}`,
+      'DESCRIPTION:Live session scheduled at 8:00–8:30 PM IST on Monday–Thursday and Saturday. Series ends automatically after 3 months.',
+      'END:VEVENT',
+      'END:VCALENDAR'
+    ].join('\\r\\n');
+
+    const blob = new Blob([ics], { type: 'text/calendar;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'Elite_Mentorship_Stream_3_Months.ics';
+    document.body.appendChild(a);
+    a.click();
+    URL.revokeObjectURL(url);
+    a.remove();
+  });
+})();
+</script>
+</body>
+</html>
